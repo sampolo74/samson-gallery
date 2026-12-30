@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Samson Gallery of Photographs</title>
+<style>
+  :root { --ink:#16181b; --paper:#f4f2ee; --line:rgba(22,24,27,.14); --accent:#b4472c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#0c0c0d; color:var(--ink);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .serif { font-family: Didot, "Bodoni MT", "Playfair Display", Georgia, serif; }
+
+  /* HUD */
+  #hud { position:fixed; inset:0; pointer-events:none; display:none; }
+  #hud.on { display:block; }
+  #brand { position:absolute; top:14px; left:16px; font-size:13px; letter-spacing:.28em; text-transform:uppercase; }
+  #brand, #room, #hint { color:#f3efe6; text-shadow:0 1px 6px rgba(0,0,0,.75); }
+  #room { position:absolute; top:34px; left:16px; font-size:12px; opacity:.6; letter-spacing:.08em; }
+  #tools { position:absolute; top:10px; right:12px; display:flex; gap:8px; pointer-events:auto; }
+  button { font:inherit; color:var(--ink); cursor:pointer; }
+  .chip { background:rgba(255,255,255,.82); border:1px solid var(--line); border-radius:999px;
+    padding:9px 14px; font-size:13px; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+  #hint { position:absolute; left:0; right:0; bottom:18px; text-align:center; font-size:12.5px;
+    opacity:.7; transition:opacity .8s; padding:0 20px; }
+  @media (max-width:520px){ #tools { top:auto; bottom:52px; left:12px; right:12px; justify-content:center; } .chip { padding:9px 12px; } }
+  #stick { position:absolute; width:96px; height:96px; margin:-48px 0 0 -48px; border-radius:50%;
+    border:1.5px solid rgba(22,24,27,.35); background:rgba(255,255,255,.25); display:none; }
+  #stick i { position:absolute; left:50%; top:50%; width:40px; height:40px; margin:-20px 0 0 -20px;
+    border-radius:50%; background:rgba(22,24,27,.55); }
+
+  /* Intro */
+  #intro { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background:rgba(11,11,12,.9); color:#f3efe6; padding:24px; text-align:center; }
+  #intro .box { max-width:460px; }
+  #intro small { letter-spacing:.3em; text-transform:uppercase; font-size:11.5px; opacity:.65; }
+  #intro h1 { font-size:clamp(40px, 11vw, 68px); line-height:1; margin:14px 0 6px; font-weight:400; letter-spacing:.04em; }
+  #intro h2 { font-size:15px; font-weight:400; letter-spacing:.22em; text-transform:uppercase; margin:0 0 22px; }
+  #intro p { font-size:15px; line-height:1.55; opacity:.8; margin:0 0 26px; }
+  .go { background:#f3efe6; color:#141516; border:0; border-radius:999px; padding:15px 30px; font-size:15px; letter-spacing:.06em; }
+  .ghost { color:#f3efe6; background:none; border:0; text-decoration:underline; text-underline-offset:4px; font-size:14px; margin-top:16px; display:block; margin-inline:auto; opacity:.75; }
+  #load { font-size:12px; opacity:.55; margin-top:18px; min-height:1.2em; }
+
+  /* List view */
+  #list { position:fixed; inset:0; background:var(--paper); overflow-y:auto; display:none; padding:64px 14px 40px; -webkit-overflow-scrolling:touch; }
+  #list.on { display:block; }
+  #list header { position:fixed; top:0; left:0; right:0; display:flex; justify-content:space-between; align-items:center;
+    padding:10px 14px; background:rgba(244,242,238,.94); border-bottom:1px solid var(--line); }
+  #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; max-width:1100px; margin:0 auto; }
+  #grid button { padding:0; border:0; background:#e6e2da; aspect-ratio:3/2; overflow:hidden; }
+  #grid img { width:100%; height:100%; object-fit:cover; display:block; }
+
+  /* Lightbox */
+  #box { position:fixed; inset:0; background:rgba(16,17,19,.94); display:none; flex-direction:column; color:#fff; }
+  #box.on { display:flex; }
+  #box .stage { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:52px 10px 6px; }
+  #box img { max-width:100%; max-height:100%; object-fit:contain; box-shadow:0 10px 50px rgba(0,0,0,.6); }
+  #box .info { text-align:center; padding:8px 18px 0; max-width:720px; margin:0 auto; }
+  #box .info h3 { font-weight:400; font-size:21px; margin:0 0 3px; letter-spacing:.02em; }
+  #sub { font-size:13px; opacity:.72; }
+  #dsc { font-size:13.5px; line-height:1.45; opacity:.86; margin:6px 0 0; }
+  #box .bar { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:center; padding:10px 14px 18px; font-size:13.5px; }
+  #box .bar a { color:#fff; text-underline-offset:4px; }
+  #box button { background:rgba(255,255,255,.12); color:#fff; border:0; border-radius:999px; padding:10px 16px; font-size:14px; }
+  #box .x { position:absolute; top:10px; right:12px; }
+  @media (prefers-reduced-motion:reduce){ *{ transition:none!important; } }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud">
+  <div id="brand" class="serif">Samson Gallery</div>
+  <div id="room">Street</div>
+  <div id="tools">
+    <button class="chip" id="bPrevRoom" aria-label="Previous room">‹ Room</button>
+    <button class="chip" id="bNextRoom" aria-label="Next room">Room ›</button>
+    <button class="chip" id="bList">List</button>
+    <button class="chip" id="bHome">Start</button>
+  </div>
+  <div id="stick"><i></i></div>
+  <div id="hint"></div>
+</div>
+
+<div id="intro">
+  <div class="box">
+    <small>Photographs by Mr. Samson</small>
+    <h1 class="serif">SAMSON</h1>
+    <h2>Gallery of Photographs</h2>
+    <p><span id="rooms"></span> rooms, <span id="count"></span> photographs, each under its own light. Walk in from the street and tap any picture to read about it.</p>
+    <button class="go" id="bGo">Step inside</button>
+    <button class="ghost" id="bList2">View the photographs as a list</button>
+    <div id="load"></div>
+  </div>
+</div>
+
+<div id="list">
+  <header><span class="serif" style="letter-spacing:.24em;font-size:13px">SAMSON GALLERY</span>
+    <button class="chip" id="bBack">Back to the gallery</button></header>
+  <div id="grid"></div>
+</div>
+
+<div id="box" role="dialog" aria-modal="true">
+  <button class="x" id="bClose" aria-label="Close">Close</button>
+  <div class="stage"><img id="big" alt=""></div>
+  <div class="info"><h3 id="ttl" class="serif"></h3><div id="sub"></div><p id="dsc"></p></div>
+  <div class="bar">
+    <button id="bPrev" aria-label="Previous photograph">Prev</button>
+    <span><span id="cap"></span> · <a id="lnk" target="_blank" rel="noopener">Open on Flickr</a></span>
+    <button id="bNext" aria-label="Next photograph">Next</button>
+  </div>
+</div>
+
+<script type="text/plain" id="data">
+1499/25541613825_af1bcf230b	Standing Still	March 4, 2016	Cary, North Carolina	
+1660/25336194190_f1ddfdb93d	Sun Rays Through Clouds, the plane is extra.	March 4, 2016	Cary, North Carolina	I did a time lapse on this spot as well. www.youtube.com/watch?v=GPRiE1gz-lw
+1600/25247902605_e230bbb743	Barbed Sun Wire	February 24, 2016	Cary, North Carolina	
+1718/24838830109_36645196f0	Hide Subject	February 18, 2016	Moncure, North Carolina	
+1602/24732566879_ab11d3a5b6	LE	February 16, 2016	Cary, North Carolina	
+1546/24753498730_7fb010d93c	Bird in Flight	February 14, 2016	Wake, North Carolina	
+1673/24832724422_25991bcb6f	Jordan	February 8, 2016	North Carolina	
+1673/24745488992_ea6e9f8b17	Time Lapse Sunset	February 6, 2016	North Carolina	I did a time lapse video at this location
+1513/24117138204_c578852f1d	Early Morning Sun @ Lake Wheeler Park	January 30, 2016	Raleigh, North Carolina	
+1467/24603162151_36e036095c	Volleyball Net	January 27, 2016	North Carolina	
+1704/24069849783_59882050d6	Just Chilling	January 27, 2016	North Carolina	
+1482/24365643640_244c7cb2b1	Long Exposure Photography	January 27, 2016	North Carolina	Thank You Chris for sharing this location Ebenezer Church Recreation Area
+1517/24424394976_e088d45b33	Single Tree	January 16, 2016	North Carolina	
+1701/24592302006_a17f8ba687	Dew	January 16, 2016	Farrington, North Carolina	
+1588/24354109005_9a848aff4b	Drinking	January 10, 2016	Durham, North Carolina	
+5678/24069581395_0238bcb85b	Bronx–Whitestone Bridge	December 27, 2015	New York, New York	Bronx–Whitestone Bridge.
+1570/24079849531_6f885ce87f	NYC	December 26, 2015	New York, New York	
+681/23707049516_e104cc4b11	Long Exposure @ Harris Lake	December 13, 2015	Hollemans Crossroads, North Carolina	I did a Time Lapse video near this location.. Here’s the link if you want to check it…
+1592/24226027551_89cda068f3	Boats Resting	December 12, 2015	Chatham, North Carolina	
+1603/23681703643_9426fb2b2e	Fishermen In The Foggy Lake	December 12, 2015	North Carolina	Sun trying to break through the early morning fog.
+694/23215759609_77fbeda9cd	Under The Bridge	December 6, 2015	Wilsonville, North Carolina	I did a Time Lapse video near this bridge. Here’s the link if you want to check it out..
+5722/23193977029_d9972171d7	Early Morning Fishing	December 6, 2015	Farrington, North Carolina	
+1488/24242849991_eb36c4abc3	Boat Ripple	December 6, 2015	Farrington, North Carolina	Early bird gets the worm. Early morning fishing.
+5812/23357015840_9996a2777c	Morning Mist	December 5, 2015	Wake, North Carolina	
+5748/23385712136_a937d945ca	Brooch	November 28, 2015	Cary, North Carolina	
+5818/23116094900_90e652935c	Spider Chandelier	November 28, 2015	Cary, North Carolina	
+775/23382021195_2beeff809a	Sunset at Harris Lake Kayaking	November 27, 2015	Wake, North Carolina	
+620/23241088522_8e2b1893b6	Sunrise with Spider	November 27, 2015	Wake, North Carolina	
+738/22685520583_c547eaf8a3	Lake Crabtree County Park	November 25, 2015	Cary, North Carolina	
+5691/22659283924_51388b635b	NCNG Apache Helicopter	November 24, 2015	Cary, North Carolina	NCNG Apache Helicopter passing by Lake Crabtree County Park.
+1672/24238707335_3d0f3b5e2b	Morning Dew On Single Grass Stem	November 21, 2015	Wake, North Carolina	
+594/23265031465_7a3b7805d6	Octagon	November 21, 2015	Wake, North Carolina	
+5713/23265046685_ce367755f8	Blue Heron Lake Mist	November 15, 2015	Raleigh, North Carolina	
+638/22509459504_904e90b113	3 Ducks	November 15, 2015	Cary, North Carolina	Early morning mist at Lake Crabtree County Park.
+5828/22345033823_cb05ddd325	Bird in Flight	November 11, 2015	Farrington, North Carolina	
+5746/22440743778_1c2ae139b2	Green Tree frog	November 7, 2015	Raleigh, North Carolina	Green Tree frog at Yates Mill Park.
+714/22581836970_6d24b1ecca	Blue Heron	October 31, 2015	Wake, North Carolina	
+5651/22745494735_c41ba06c4c	Large Mosquito with Morning Dew	October 31, 2015	Cary, North Carolina	
+5762/22796049795_03722c3af6	Sun Rays Through Dark Clouds	October 29, 2015	Apex, North Carolina	The sun rays coming through dark clouds at Jordan Lake.
+652/22383981459_964fd5f1d5	Great Egret	October 23, 2015	Durham, North Carolina	
+650/22384842692_ab0930057e	Morning Dew Drops	October 22, 2015	Cary, North Carolina	
+5811/21859647103_0284847ecc	Great Blue Heron.	October 19, 2015	Wake, North Carolina	
+5816/22330366231_0f4e29199b	US 11-1-2	October 17, 2015	Williamsport, Maryland	View of the Potomac River from Potomac Park in Williamsport, MD.
+5622/21876053030_bbfbcae74a	JL reflection	October 8, 2015	Farrington, North Carolina	It was very calm at Jordan Lake Wed evening making it a best change for me to get a good…
+770/22074187331_10a7c97768	Jordan Lake	October 8, 2015	Farrington, North Carolina	Evening hours at Jordan Lake as the sun was setting. The lake was very calm. It was…
+5823/22017259152_0c8f9a9ca6	Jordan Lake	October 7, 2015	Farrington, North Carolina	Yet another evening with perfect conditions on Jordan Lake.
+730/22196337593_29f863db0b	Jordan Lake Sunset	October 7, 2015	Farrington, North Carolina	
+5670/22533735895_fe9bd4404d	Plastic Clog	October 7, 2015	Wilsonville, North Carolina	
+632/21998445752_5760fb4088	Lake Johnson Park	October 5, 2015	Raleigh, North Carolina	
+5668/21924600456_bddfd3769f	Bird on a wire.	October 3, 2015	Cary, North Carolina	
+5676/21254501634_bf6788e9b2	Spider Me	October 3, 2015	Cary, North Carolina	
+727/21851719156_9e2c8257c4	Sunset with a Duck	October 2, 2015	Cary, North Carolina	SOOC
+5636/21172794344_917726b9df	Pelican Diving	October 1, 2015	Wrightsville Beach, North Carolina	This photo is from my early morning session at Wrightsville Beach few weeks ago. This is…
+5662/21301775780_c53b47f9d0	Fishing at Jordan Lake	September 28, 2015	Farrington, North Carolina	
+5693/20867077484_aa18434449	Great Blue Herons Fishing	September 27, 2015	Cary, North Carolina	SOOC
+5662/21481502418_784e8b7c6a	Tree Roots	September 26, 2015	Farrington, North Carolina	“For a tree to become tall it must grow tough roots among the rocks.” Friedrich Nietzsche…
+5816/21508231559_763c7b8397	Stämpfli Express-1	September 25, 2015	Bells, North Carolina	Stämpfli Express, the world’s largest rowing boat, made in Switzerland.. 144 feet long…
+5669/21836161081_494a243919	Lake Crabtree County Park	September 24, 2015	Cary, North Carolina	
+604/21045629504_ee434da4c3	Spider With Morning Dew	September 24, 2015	Cary, North Carolina	
+578/21880715194_67b2523bf4	Sunset	September 23, 2015	Wilsonville, North Carolina	While I was taking a picture of Stämpfli Express , the world’s largest rowing boat, I saw…
+649/21507248098_832d760764	Rowers Practicing	September 23, 2015	Seaforth, North Carolina	Rowers Practicing on the Jordan Lake - Sunset. SOOC
+5827/22629495250_e45680f12b	Rowing Alone	September 23, 2015	Wilsonville, North Carolina	
+5723/21588202235_69c9f6b3f6	Cloud Reflection	September 23, 2015	Cary, North Carolina	
+630/21618670771_e492ce24eb	Jordan Lake	September 22, 2015	Farrington, North Carolina	Practicing Long Exposure Photography!
+5803/21561960496_09070b733c	The sky is on fire.	September 19, 2015	Cary, North Carolina	While I was out Sat evening practicing my long exposure photography. I was able to take…
+676/21579570691_741bbcf770	Pearl Crescent Butterfly	September 19, 2015	Cary, North Carolina	I was out yesterday morning to catch the fog and water dew on spiderwebs at Lake…
+644/21302128898_c1b59ec287	Water Scooter at Sunset	September 18, 2015	Chatham, North Carolina	This guys was doing some fantastic moves in the water during the gorgeous sunset. But…
+5693/21302354218_c730175674	Magnolia Warbler	September 17, 2015	Bells, North Carolina	I hope I have the right name for this bird.
+619/21264453968_8bbe6c4dc0	Fawn (baby deer)	September 16, 2015	Cary, North Carolina	It’s that time of year again – during we begin to find deer and fawns (baby deer) in our…
+5736/20772694603_f8b38231f4	LCCP-Sunrise	September 12, 2015	Cary, North Carolina	Sunrise over Lake Crabtree County Park.
+693/21283381356_74a9d52c43	Green Eyed Moth with Dewdrops	September 11, 2015	Cary, North Carolina	Another dewdrops shot. This was taken this past weekend at Lake Crabtree County Park in…
+611/20662931834_6612eb83ea	Trying - Fine Art Architecture	September 9, 2015	Raleigh, North Carolina	According to this LIST the Wells Fargo Capitol Center is the 3rd tallest building in…
+694/21073952809_77a36448fa	A Osprey Hunting for a fish.	September 9, 2015	New Hill, North Carolina	Few weeks ago I rented a Sigma 50-500mm f/4-6.3 EX lens for test drive. Also to compare…
+656/21424978013_bf515885a5	Virginia Spiderwort	September 7, 2015	Raleigh, North Carolina	
+5675/21032630108_cf4cc45ebd	My very first Anole	September 7, 2015	Raleigh, North Carolina	This morning, I head out to JC Raulston Arboretum (10-acre garden ) to capture some…
+5768/21175353661_763cab25f9	Got Something in my Eyes.	September 5, 2015	Cary, North Carolina	It's crazy that I am looking forward to a mostly and foggy morning, so I can take picture…
+1543/24916643951_a1c99b50f0	Spider Playing Air Guitar	August 31, 2015	Cary, North Carolina	
+580/21916143559_2626d2d0ca	Dragonfly Sunset	August 31, 2015	Cary, North Carolina	
+5675/20992115496_7eb3e5c455	Great Egret	August 30, 2015	Farrington, North Carolina	I will let you all come up with a description for this photo.
+5755/21016187161_dbaabd91e0	Spider Water Dew On My Legs-3	August 30, 2015	Durham International Airport, North Carolina	Check out the water dew on it's legs. Happy Sunday! Fact: Spiders are covered in…
+5657/20790752190_2d47988886	DFLY DEW - Dew on my wings.	August 29, 2015	Cary, North Carolina	Dewdrops on Dragonfly. Can't get enough of the morning dew. I got up early in the morning…
+5654/20795242055_59df709e07	Great Blue Heron	August 20, 2015	Cary, North Carolina	The great blue heron hunting for fish in the evening hrs at Lake Crabtree County Park.
+5692/20641071625_92ed79fb35	Monarch Butterfly	August 17, 2015	New Hill, North Carolina	As I have few times waiting for bald eagl @ Jordan Lake, I saw this butterfly by itself.
+774/20422452900_e4e9d53521	Seagulls	August 16, 2015	Wrightsville Beach, North Carolina	Sunday morning sunrise @ Wrightsville Beach! The gull is having early breakfast. Checkout…
+701/20483451790_d7fc3ac3b5	Morning Dew with Mosquito Added	August 16, 2015	Raleigh, North Carolina	I am stating to enjoy my EF100mm f/2.8 Macro USM lens. Can't wait for another morning…
+756/19978173923_aa2760b810	Male Crab	August 15, 2015	Wrightsville Beach, North Carolina	Another wrightsville beach photo. There are both male and female crabs. They are easy to…
+5735/20527389776_2e75b1b3cb	Black Skimmer with Fish	August 14, 2015	Wrightsville Beach, North Carolina	The Black Skimmer drags the lower bill through the water as it flies along, hoping to…
+339/20481029601_6ff112cf51	Fly	August 12, 2015		JC Raulston Arboretum - Fantastic relaxing spot to spend an afternoon walking about the…
+3672/20288090329_9ff80c2118	Salvia - Hot Lips	August 11, 2015		JC Raulston Arboretum - Fantastic relaxing spot to spend an afternoon walking about the…
+561/20474642851_4cf7ff81aa	Bald Eagle	August 10, 2015	Chatham, North Carolina	Bald eagle at Jordan Lake. I took a lot of visits before I was able to find one. There…
+5781/20700251190_9930ee9190	The Hunter	August 8, 2015	Chatham, North Carolina	Osprey hunting prey at Jordan Lake!
+414/20394661992_05677a24ef	Hanging Rock State Park	August 8, 2015	Stokes, North Carolina	Whether you enjoy hiking, biking, canoeing, kayaking or swimming, Hanging Rock State Park…
+556/20183548930_16a32d5b2f	Dragonfly - Sunset	August 7, 2015		How to be in the right place at the right time more often? Luck! Jordan Lake in NC. SOOC…
+477/20339731452_0605d2dff9	Night Time Fishing	August 6, 2015	Chatham, North Carolina	It's been a min since I uploaded any photo. But hopefully it will continue. Fishing is…
+5756/20868739663_40309e8431	Grasshopper Antenna	August 4, 2015	Wilsonville, North Carolina	Grasshopper Antenna is something like our nose but sense more information than our nose.
+584/20744064343_3230f28bc7	Wrightsville Beach	August 2, 2015	Wrightsville Beach, North Carolina	Another wrightsville beach photo from my all day session there. There is a Black Skimmer…
+5666/20527979436_42e35ccffa	Synchronized Flight Black Skimmers	August 2, 2015	Wrightsville Beach, North Carolina	Wrightsville Beach - it was very cool to see that many Skimmers in one location and get a…
+758/20267493093_1fd682d48f	Hanging On for Dear Life	August 2, 2015	Wrightsville Beach, North Carolina	Patience, young grasshopper" - Mr. Miyagi (Karate Kid). There are about 10,000 different…
+565/19989547923_7079bc4056	Airlie Gardens	August 2, 2015	Wilmington, North Carolina	While I was at wrightsville beach I visited “Airlie Gardens” . Amazing place. SOOC More…
+620/21608616769_7d7e7191a5	Gulf Fritillary	August 2, 2015	Wilmington, North Carolina	The male monarch butterfly has a black spot on each hind wing that is made up of…
+5619/20358847670_ffd2488a7c	Sunrise at Wrightsville Beach	August 2, 2015	Wrightsville Beach, North Carolina	Here are two surfers at 6am getting ready to surf at Wrightsville Beach. SOOC This photo…
+708/20660931728_d99afc7995	Wrightsville Beach - SOOC	August 2, 2015	Wrightsville Beach, North Carolina	This photo is from my early morning session at Wrightsville Beach few weeks ago. This is…
+578/20711466182_d5594dab41	Outdoor Recreation	August 2, 2015	Wrightsville Beach, North Carolina	This photo is from my early morning session at Wrightsville Beach few weeks ago. This is…
+5808/20537755095_fd6c21d8ee	WBeach-2	August 2, 2015	Wrightsville Beach, North Carolina	Experienced surfers will always tell you that the best time to ride waves is generally in…
+416/20430807845_e746f8c6bf	Johnnie Mercer's Pier	August 2, 2015	Wrightsville Beach, North Carolina	Well worth getting up at 3am, drove 2 hrs to catch the sunrise at Wrightsville Beach.
+712/20046048084_90013175c3	Juvenile With Dinner	July 30, 2015	New Hill, North Carolina	Osprey in flight with Fish at Jordan Lake.
+563/20755142491_19f4884158	Sunset	July 24, 2015	Farrington, North Carolina	I will never get tired of taking photos of sunsets, I had to increase the shutter speed…
+770/21238017398_051db97309	Wakeboarding	July 6, 2015	Chatham, North Carolina	Wakeboarding at play @ Jordan Lake while sunset.
+609/21556817394_98b5cf01f9	Dragonfly Up Close	July 4, 2015	Raleigh, North Carolina	
+1639/24446742996_7d2b8d500b	Spider Me	July 3, 2015	Durham International Airport, North Carolina	
+1447/24390229032_5b7c0c8120	False Eyes Bug	July 3, 2015	Raleigh, North Carolina	If anyone knows the name of this bug, please let me know. Click "Z" to see details.
+745/21082364031_0ed3b6ca39	Fly with dewdrops added	July 3, 2015	Raleigh, North Carolina	Happy Hump Day!
+5777/21498705981_19be2dbccb	Dragonfly	June 20, 2015	Cary, North Carolina	
+5737/21463856446_ec6568e66e	Tiny American Toad	June 14, 2015	Raleigh, North Carolina	They’re perfectly camouflaged to blend into the garden soil and are only about 3/4” long…
+773/20506616148_0cbaf5944a	Spider after Breakfast	May 24, 2015	Morrisville, North Carolina	As the sun rising over Lake Crabtree a spider is having mosquito for breakfast. If you…
+393/20376998956_93ccee04cb	Hanging Rock State Park	May 17, 2015	Stokes, North Carolina	Another photo from my Hanging Rock State Park visit. Let it rain so I can go back again.
+625/21116923202_d3a123b98e	Five-lined Skink	May 17, 2015	Stokes, North Carolina	My trip to Hanging Rock State Park was to take pictures of the waterfalls WF 1 and WF 2 .
+5762/21400263835_11df63102a	Vulture	May 17, 2015	Stokes, North Carolina	A vulture circling overhead at the top peak of Moore's Knob in Hanging Rock State Park.
+766/22527493799_295f64923b	Waterfalls	May 17, 2015	Stokes, North Carolina	Hanging Rock State Park Waterfalls.
+5763/22296917774_b51b51d24e	Waterfalls	May 17, 2015	Stokes, North Carolina	Hanging Rock State Park Waterfalls.
+605/22162713661_5745745123	Leaf	May 2, 2015	Raleigh, North Carolina	Early morning dew on a leaf.
+641/20291537474_a1812e91c1	Lake Wheeler Park	May 1, 2015	Raleigh, North Carolina	Another Long-exposure photography at Lake Wheeler.
+5712/20609141578_b3a1819b08	Long Exposure Sailboats	April 26, 2015		Trying out my new Formatt-Hitech 72mm Firecrest Neutral Density 4.8 (16 stops). So far so…
+655/21216917736_7fa6d63215	Lake Crabtree County Park	April 26, 2015	Cary, North Carolina	Trying out long exposure photography. Still leaning. Looks better in the large format.
+5713/21010331699_eca00d5d84	BW-2	April 16, 2015	Raleigh, North Carolina	I know this location is going to be very familiar to most NC flickr users.
+8576/16212356389_9617970ba8	Single Bench	January 29, 2015	Cary, North Carolina	
+7362/16376792842_2cf268e647	Lake Raleigh Dam	January 21, 2015	Raleigh, North Carolina	Lake Raleigh is a former water supply reservoir for the City of Raleigh, and the…
+8646/16392408305_db984b797b	THE DARK RAIN CLOUDS	January 21, 2015	Raleigh, North Carolina	Morning sunrise after rain in the early hrs and here is the sun going behind the dark…
+8634/16127163418_32e3a6c84c	NCSU	January 18, 2015	Raleigh, North Carolina	Until I get me a wide angle lens, I am going to be using Hugin. This is the North…
+7394/16163859198_15a684d9f4	Black and White Trees	January 17, 2015	Cary, North Carolina	Sometimes the simplest theme can present the opportunity to get a little inspired with…
+7567/16303759571_7569338574	Bonaparte Gulls	January 17, 2015	Cary, North Carolina	When a bald eagle flew near the flock of Bonaparte gulls, they scattered @ Apex Community…
+7520/16257813446_3e2529e98f	Raindrops	January 14, 2015	Cary, North Carolina	Ice crystals and frozen raindrops on a leaf. Our town had a freezing rain and wintry…
+8671/16143728597_f0a57cb441	Lake Crabtree County Park	January 11, 2015	Cary, North Carolina	With the air still fresh and the lake calm it wasn’t long before the sun overpowered the…
+8563/16249190286_739d0894a2	Heron Bird In Cold Weather	January 11, 2015	Cary, North Carolina	The Great Heron bird was hunkered down, neck tucked in and wings covering his thin legs…
+7471/15644027504_f26e9c44a9	Sunrise	January 11, 2015	Wake, North Carolina	A bright yellow sunrise, peeking out over some ornamental grass @ Lake Crabtree County…
+8653/16069143169_99d7e41a2b	"Morning Sunrise"	January 11, 2015	Cary, North Carolina	6:30 AM in the morning sunrise at Lake Crabtree County Park. The temperature was around…
+7532/15581902513_894db7df1d	The Brooklyn Bridge	December 28, 2014	New York, New York	The Brooklyn Bridge and the Empire State Building in the background! Love this city.
+7537/15526181854_128367e927	NYC	December 28, 2014	New York, New York	Statue of Liberty as seen from Brooklyn Bridge Park, near the small boat-ramp.
+7552/16098946916_b4ea1abb52	Fog	December 23, 2014	Cary, North Carolina	Morning Nature @ Lake Crabtree County Park. Reflection winter fog.
+7491/16075164286_5a0d7e7915	RDU	December 23, 2014	Durham International Airport, North Carolina	The original plan for this trip out to RDU Airport was to get some of that fog this…
+7514/15515530963_44378264a1	Just a lonely boat	December 20, 2014	Cary, North Carolina	Another foggy morning at Lake Crabtree County Park.
+7540/16064635942_d719f3121e	Light Trails	December 18, 2014	Bynum, North Carolina	For some reason, I can't get enough of car light trails. I really like this spot because…
+8607/15866481670_ce5f123798	Pond	December 18, 2014	Bynum, North Carolina	North Carolina, Chatham County, Odell Pond Dam
+8595/15436031094_13bb9fb311	Bridge	December 18, 2014	Bynum, North Carolina	Old Bynum Bridge: First I want to say thank you to - “cwhitted” for sharing this…
+8580/16043563181_063e92be0e	Fog	December 16, 2014	Cary, North Carolina	Foggy Night.
+7565/15851588110_7ef104d261	Interstate 40	December 16, 2014	Cary, North Carolina	Interstate 40 (I-40) runs 421 miles (678 km) through the state of North Carolina from the…
+7496/15987024412_08a5c3721d	H_M-2	December 9, 2014	Cary, North Carolina	You can't have a light without a dark to stick it in. ~Arlo Guthrie
+7576/15880027710_382434a16a	White Rose	December 6, 2014	Bynum, North Carolina	The rose speaks of love silently, in a language known only to the heart.
+8590/15972009045_5b9c8b807f	WaterF-1	December 6, 2014	Raleigh, North Carolina	Historic Yates Mill County Park: Great photo opportunities, great relaxing place.
+8589/15775173798_8f190fc5d0	Rose-1	December 6, 2014		Macro Closeup of Water Dew Droplets on a Red Rose Petal.
+7461/15740405330_384acc9d7b	dmv2-1	November 27, 2014	Washington, District of Columbia	I had few minutes to snap some pictures when I was in DC this thanksgiving. I was also on…
+7541/15994891022_78af885c43	DC121-1	November 27, 2014	Washington, District of Columbia	Went down to DC this past long thanksgiving weekend and took this shot!
+8649/15881269305_60fb4da37c	cary12-4	November 24, 2014	Cary, North Carolina	Red skies at night - means tomorrow will be a beautiful day. We will see!
+7545/15685121638_5339491580	The red facial skin duck	November 23, 2014	Raleigh, North Carolina	If you see a duck with a red face, it’s probably a Muscovy Duck. Muscovy ducks are highly…
+8605/15244730513_201ef16166	Lake Johnson Park-1	November 23, 2014	Raleigh, North Carolina	The cloudy conditions helped a lot to get this Long exposure photography. It allows me to…
+7567/15827135098_593f671155	Rock Park	November 22, 2014		If I like a moment, for me, personally, I don't like to have the distraction of the…
+7544/15389563153_2cf7f46509	Pileated	November 22, 2014	Harnett, North Carolina	It took me few minuets to find this woodpecker in the woods. My lens it's just a standard…
+8627/15667339449_aac53f3b3b	Raven Rock State Park-33	November 22, 2014	Harnett, North Carolina	This park covers 4,667 acres. “The name of the park said it all!!! Raven Rock State Park…
+7519/15211747973_8bcbfb550c	Eno River State Park-45	November 12, 2014	Eno, North Carolina	The colors of the leave so vibrant they seem unreal.
+7477/15185911373_b52e47f3c3	Eno Park1-1	November 12, 2014	Durham, North Carolina	Waterfalls are some of the most beautiful natural features you will ever get the…
+7513/15784653832_2f2fa0654f	CTL Spider Web-3	November 12, 2014	Cary, North Carolina	Spider Web in the Wet Fog: How spider webs catch water drops : BBC : From: How spider…
+8576/15169885293_a0abc67538	CTL 5	November 12, 2014	Cary, North Carolina	Water Drop: Surprising reflections of a dry leaf.
+8406/15592074278_3d5e13cd66	Heron Fog	November 12, 2014	Cary, North Carolina	Heron Fog: Emotional atmosphere is sometimes created in the fog or bad weather. This…
+7568/15745748892_d5c79fb8f7	CrabtreeCPark-7	November 8, 2014	Cary, North Carolina	The clouds dancing at Lake Crabtree County Park. As the light begins to fall, look at the…
+3939/15737584946_1e93b9b79e	Metal Canoe	November 8, 2014	Garner, North Carolina	Black and white meets color. Fact about autumn: People who live on the equator or central…
+7559/15556375320_9579c70004	Pit bull puppy	November 8, 2014	Garner, North Carolina	I usually don’t ask park visitors to take a pictures of their dogs, but this pit bull…
+7545/16006839306_ecea308e70	Tire	November 8, 2014	Garner, North Carolina	The iconic tire swing at Lake Benson. I am sure this will bring up childhood memories of…
+7531/15748905391_391e44f9c2	Reflections of Autumn	November 8, 2014	Garner, North Carolina	Bright autumn trees with their reflection at Lake Benson. “Autumn is a second spring when…
+7469/15729027622_47610aee4f	Raindrops Leaf	November 6, 2014	Cary, North Carolina	The sun comes out... all those raindrops are like magical sparkling in the light! Taken…
+3941/15663963502_e5ae2a532d	Regency Park14-1	October 28, 2014	Apex, North Carolina	A panorama view of Regency Park in Cary,NC Three pictures that were stitched together…
+5610/15472428259_0e0b5017cd	Regency Park	October 28, 2014	Apex, North Carolina	This little guy was staying still for the long exposure like a pro. Turtle fact - Turtles…
+5599/15638145832_563c6b7689	JLake1-1	October 26, 2014	Farrington, North Carolina	A bald eagle with a fish in his/her talons flies over at Jordan Lake. This is my third…
+7471/15628935916_d1361de520	Daddy Long Legs	October 26, 2014	Seaforth, North Carolina	Daddy Long Legs @ Jordan Lake. These spiders much like ticks aren’t true spiders because…
+3943/15668354091_7cdf61ec32	JLake B&W-1	October 26, 2014	Seaforth, North Carolina	Rowing practice in session#2 - Rowing is the only sport where competitors cross the…
+3933/15645351555_fcb622993f	JLake-8	October 26, 2014	Seaforth, North Carolina	Rowing practice in session. Rowling fact: Rowing was the first intercollegiate sport…
+3932/15618548926_e5092eab7d	CVM NCSU	October 24, 2014	Raleigh, North Carolina	This was the view of CVM at NCSU after North Carolina State Fair fireworks. The smoke…
+3950/15628530482_60189194a8	NC State Fair-7	October 24, 2014	Raleigh, North Carolina	The smoke of fireworks at NC state fair, passing by the water tower in Raleigh. One thing…
+5613/15498901467_4c4f296271	State Fair	October 24, 2014		Night view at the NC State fair of the Ferris wheel. The original Ferris wheel was first…
+3955/15613621072_d7161d7cd5	WDCAB-2	October 18, 2014	Washington, District of Columbia	Arlington Memorial Bridge: A very clean, and very beautiful sight to see if you are in…
+3954/15581373026_15b432154e	WDC5-4	October 18, 2014	Washington, District of Columbia	View of the Potomac river between two handcrafted stone pillar railings near Lincoln…
+3945/15567863815_82d0da4d42	WDC-11	October 18, 2014		I had few minutes to snap some pictures when I was in DC. The Washington Monument is an…
+5607/15595505862_73e1fcb3e5	WDC2-1	October 18, 2014	Washington, District of Columbia	A plane departing from Ronald Reagan Washington National Airport over Lincoln Memorial
+5610/15360895527_563b6bd7d9	DTRaleighB&W-3	October 15, 2014	Raleigh, North Carolina	Downtown Raleigh: Light Trails continue to be popular shot in my photostream. To get good…
+3940/15536951051_b5c8b96a32	DTRaleigh-1	October 14, 2014	Raleigh, North Carolina	Downtown Raleigh: Trying light trails while a bus passing by in the middle downtown…
+7539/15536768180_a29f35d432	JLake B&W-121	October 13, 2014	Bells, North Carolina	This is another one from the Jordan Lake that happens to be Great lake! I went out there…
+5613/15809569681_3f0100829b	JLake-310	October 11, 2014		Night Fishing:
+3950/15343466170_d2266b4452	Boat_Fog-1	October 11, 2014	New Hill, North Carolina	This photo was taken after a heavy rain around 6pm @ Jordan Lake. You can see the fog…
+5614/15494366676_3dc137f925	The Three Vultures	October 11, 2014	New Hill, North Carolina	Black Vultures: The black vulture also known as the American black vulture, is a bird in…
+7538/15116146603_a0bba389a9	JLake22-1	October 11, 2014	Seaforth, North Carolina	Another B&W - Usually I would keep this kind of photos in color. This was taken at Near…
+3936/15323969669_ae28b3e6d1	Jordan Lake123-6	October 11, 2014	New Hill, North Carolina	My plan was to take a pictures of the Bald Eagle at Jordan Lake. But with NO luck finding…
+5598/15489672262_2b93cb08a4	Cary-1	October 8, 2014	Cary, North Carolina	The bright full moon was visible over Cary,NC last night. I also added a car light trails…
+3934/15277129038_193fab91e6	CTPark-3	October 5, 2014	Cary, North Carolina	Long exposure looking over Lake Crabtree County Park. I had to sit still for 79 sec to…
+3942/15295186550_d52993718f	Crabtree Lake panoramic	October 5, 2014	Cary, North Carolina	A panorama view of Lake Crabtree County Park. Three pictures that were stitched together…
+5599/15264815870_706d54338d	CTLake-4	October 4, 2014	Cary, North Carolina	Someone ask me, how many sunset photos are you going to take? My answer - Every sunset is…
+2949/15451487236_544659b8c7	Umstread Park-1	October 4, 2014	Cary, North Carolina	My first Long Exposure Waterfall. Daytime long exposures was challenging, but exciting at…
+3932/15447154912_845ab274c7	Umstead Park Lake2-4	October 4, 2014	Cary, North Carolina	Someone at the park point out there is a heron waiting for my camera. What do you know?
+5597/15461341472_cb36e4d35d	Dead Tree - Mushrooms	October 4, 2014	Raleigh, North Carolina	A few mushrooms growing on a dead tree. This is a reminder - This tree might be dead but…
+2946/15493725761_cdf8500cee	Canoe and Row Boat	October 4, 2014	Cary, North Carolina	The Boathouse @ William B. Umstead State Park. The canoes and row boats are ready to be…
+2950/15209926247_2d0ed5913c	JC-Bee	September 28, 2014	Raleigh, North Carolina	One of my favorite place to go to relax - The JC Raulston Arboretum. This great place is…
+3927/15415649795_c225f76baf	JC-3	September 28, 2014	Raleigh, North Carolina	If you like a place to relax and LOVE plants - Arboretum is a great place for you! It is…
+2941/15228886899_86532699b2	JC-3	September 28, 2014	Raleigh, North Carolina	If you like a place to relax and LOVE plants - Arboretum is a great place for you! It is…
+3850/15401497162_a22d3fc7a3	JC Raulston Arboretum	September 28, 2014	Raleigh, North Carolina	One of my favorite place to go to relax - The JC Raulston Arboretum. This great place is…
+3939/15488181730_57eabf493b	UmsteadP12-3_Fotor	September 27, 2014	Cary, North Carolina	A little bit of mist, a low and bright sun, and some trees equals this shot!
+8630/15378855234_e27617a085	Aster, Purple Dome	September 27, 2014	Raleigh, North Carolina	"Aster" is latin for "star," in reference to the shape of its flower.
+3933/15500723955_86456cc14a	Morning Dew	September 27, 2014	Cary, North Carolina	Morning dew drop on a new blade of ornamental grass. What causes dew - At night the…
+3838/15189410758_42ce920a8e	A Single Autumn Leaf	September 27, 2014	Cary, North Carolina	-->Autumn Temperature Facts--> ->Due to cooler temperatures you sleep longer ->Due to…
+3870/15376208441_3002319da0	Morning Dewdrops on Leaf	September 27, 2014	Cary, North Carolina	I had to get up early in the morning to take this shot. It was worth it. Dew is a type of…
+2949/15246726649_574a369bb7	Umstead Park Lake2-5	September 27, 2014		Getting up early in the morning is becoming my favorite things to do to take photos. This…
+3930/15252586520_0119953006	Umstead Park Lake2-1	September 27, 2014		Beams of sunlight through trees. Just got to the park and saw the sun beaming. @ …
+7471/15619425524_c582c19d42	Spider	September 27, 2014	Cary, North Carolina	Mist Caught On Spiders Web. The mist of early morning fog transformed this spider web…
+5597/15236388119_98ddfd7451	Dew on......-1	September 27, 2014	Raleigh, North Carolina	Ornamental Grass - Morning the ornamental grasses were sparkling with dew drops.
+3881/15186090518_d7733de24f	SpiderWebMist-1	September 27, 2014	Cary, North Carolina	The mist of early morning fog transformed this spider web into an art!
+5598/15531990711_9517500b5b	RDU-1	September 26, 2014	Morrisville, North Carolina	This tunnel is between the commercial and general aviation sections of RDU airport!
+2942/15151089139_ef98b567f8	Daisy family - Erigeron annuus (Daisy fleabane)	September 21, 2014	Piney Plains, North Carolina	Among the Daisy varieties, the Shasta Daisy and African Daisy are the most popular…
+3918/15293812626_b0c6905958	Fishing Early in the Morning!	September 21, 2014	Piney Plains, North Carolina	Lake Johnson Park comprises more than 300 acres of land surrounding the lake of 150+…
+2944/15325655845_179f55eb95	JLake45-1	September 21, 2014	Piney Plains, North Carolina	Lake Johnson Park: One of my favorite park! I used Hugin to attach four pictures into…
+3835/15332235302_f6e5c22566	Fish Hook!	September 21, 2014	Piney Plains, North Carolina	In 2005, the fish hook was chosen by Forbes as one of the top twenty tools in the history…
+3875/15127868137_d6f9a69c9b	JLake Park	September 21, 2014	Piney Plains, North Carolina	Lake Johnson Park: An excellent recreational area if you live in Cary, Raleigh or Garner.
+7547/15462681434_3e212c34eb	Gooses	September 21, 2014	Raleigh, North Carolina	Geese use about 10 different sounds to communicate, depending on the situation…
+3911/15108240819_0b8cbf82d5	Bidens Aristosa	September 19, 2014		Bidens Aristosa: Bidens aristosa - Bearded Beggarticks, Tickseed Sunflower, Bur Marigold.
+7477/15763958687_090e5425ef	Bidens Aristosa 1	September 19, 2014	Raleigh, North Carolina	Bidens Aristosa - An Asteraceae family.
+3860/15355849892_170506b1d9	RALEIGH DOWNTOWN	September 17, 2014		RALEIGH FACTS: Raleigh was founded in 1792 as North Carolina's capital city. It was named…
+2941/15352894321_4219c9f71d	Downtown Raleigh	September 17, 2014		This was taken near Downtown Raleigh. RALEIGH FACTS: Raleigh was founded in 1792 as North…
+3912/15277952885_133b1c800f	Cows Chilling	September 17, 2014	Raleigh, North Carolina	Cows Chilling at NCSU CVM - Ranked third in the nation among colleges of veterinary…
+3863/15045862107_9ea830fd85	North Cary Park-1-1	September 13, 2014		This park has baseball, basketball & volleyball, plus a playground, climbing wall &…
+3836/15210133951_c34c511499	Reedy Creek Trailv2	September 9, 2014	Raleigh, North Carolina	The Reedy Creek Trail links William B. Umstead State Park to Meredith College. Beginning…
+3873/15017962837_66fb2b1852	NCMA-12	September 9, 2014		Gyre-Thomas Sayre at The North Carolina Museum of Art in Raleigh,NC This monumental…
+5595/15008355070_e324583bf6	NCMA- Park	September 9, 2014	Raleigh, North Carolina	The North Carolina Museum of Art (NCMA) is an art museum in Raleigh, North Carolina which…
+5565/14947809347_d9bf2fd2f1	NCMA - ogromna	September 3, 2014	Raleigh, North Carolina	Ogromna by Ursula von Rydingsvard is located at The North Carolina Museum of Art in…
+5564/15159346021_440eeaf8cc	NCMA-Askew	September 3, 2014	Raleigh, North Carolina	Our outdoor sculpture Askew, by artist Roxy Paine at NCMA. More info…
+3853/14947616150_36e20889d9	NCMA-1_Fotor	September 3, 2014	Raleigh, North Carolina	The North Carolina Museum of Art (NCMA) is an art museum in Raleigh, North Carolina which…
+5595/15067284720_3d3e17e25b	NCMA-91	September 3, 2014	Raleigh, North Carolina	The North Carolina Museum of Art (NCMA) is an art museum in Raleigh, North Carolina which…
+3900/15260424656_b16563d08e	Ornamental Grasses	August 30, 2014	Raleigh, North Carolina	There are few type kind of Ornamental Grasses - This one is called - Feather Reed Grass…
+3898/15094725945_a87a501205	Where's Waldo?	August 30, 2014	Raleigh, North Carolina	LPoole Golf Course NCSU-4 The golfer? Lonnie Poole Golf Course is a dream come true for…
+3895/15108590721_ed4e6b36c1	Golf anyone?	August 30, 2014	Raleigh, North Carolina	Golf anyone..? The Lonnie Poole Golf Course is a dream come true for NC State University.
+7493/15662420737_190ba1c902	Bird footprints-2	August 30, 2014	Raleigh, North Carolina	Bird footprints on golf sand trap
+3891/15093359331_81d5551d3f	Heron	August 30, 2014	Raleigh, North Carolina	Heron at The Lonnie Poole Golf Course is a dream come true for NC State University. The…
+3901/14902961977_c5c1fd8bb7	LPoole Golf Course NCSU-4	August 30, 2014	Raleigh, North Carolina	Grass Seed: - Sun backlights grass seed heads at The Lonnie Poole Golf Course is a dream…
+3868/14944587017_6acdc9f17a	Wade AV	August 27, 2014	Raleigh, North Carolina	Wade Avenue (western segment also known as Raleigh-Chapel Hill Expressway or Wade Avenue…
+5571/15076190245_0624c19c4e	Centennial Bridge	August 27, 2014	Raleigh, North Carolina	Bridge, Centennial Campus, North Carolina State
+3845/14897712367_319b20991b	NCSU-19	August 27, 2014		Centennial Campus is a research park and educational campus owned and operated by North…
+7555/15653269187_2de7e4d1b2	NCSU-45	August 27, 2014	Raleigh, North Carolina	Near Centennial Bridge at NCSU. Color is everything, black and white is more.” – Dominic…
+3880/15067281530_ce8fe6d279	RLake-91	August 27, 2014	Raleigh, North Carolina	Lake Raleigh Cut into the southern side of Centennial Campus and surrounded by a…
+3847/15044435916_d9fe138ecc	Blue Dasher	August 27, 2014	Raleigh, North Carolina	The Blue dasher (Pachydiplax longipennis) is a dragonfly of the skimmer family. It is…
+3842/14982539599_cb470bced8	Fishing @ Lake Raleigh	August 27, 2014	Raleigh, North Carolina	Lake Raleigh: Cut into the southern side of Centennial Campus and surrounded by a…
+5589/14944492200_183ec426f5	Lake Raleigh	August 25, 2014	Raleigh, North Carolina	Cut into the southern side of Centennial Campus and surrounded by a protected forest…
+5583/15054288292_37446ecaba	Lake Raleigh	August 25, 2014	Raleigh, North Carolina	Lake Raleigh Cut into the southern side of Centennial Campus and surrounded by a…
+3925/14872903947_bf0f8a2667	NCSU-10	August 25, 2014	Raleigh, North Carolina	Lake Raleigh: Cut into the southern side of Centennial Campus and surrounded by a…
+7521/15361193853_8836474130	Stop Sign	August 25, 2014	Raleigh, North Carolina	Learn from yesterday, live for today, hope for tomorrow. The important thing is not to…
+3887/14867808399_e16b9f0df6	NCSU CVM	August 25, 2014	Raleigh, North Carolina	North Carolina State University’s College of Veterinary Medicine (CVM) is a dynamic…
+3923/15038789542_91613bff1c	CVMNCSU	August 25, 2014	Raleigh, North Carolina	North Carolina State University’s College of Veterinary Medicine (CVM) is a dynamic…
+5575/14807401408_8e9f922b79	Duke-2	August 19, 2014	Durham, North Carolina	Duke University Chapel is a chapel located at the center of the campus of Duke University…
+3890/14793401320_56786d4cf3	Duke Chapel-1	August 19, 2014	Durham, North Carolina	Duke University Chapel is a chapel located at the center of the campus of Duke University…
+3902/14767179330_b29fcd0b59	Long Exposure	August 5, 2014	Cary, North Carolina	Trying out long exposure. Any good..? Hinshaw Greenway is 1.66 miles of asphalt surface…
+3913/14909733671_3aa951db80	Hinshaw Greenway-5	August 5, 2014	Cary, North Carolina	Hinshaw Greenway is 1.66 miles of asphalt surface, connecting Maynard Drive to Marla…
+3913/14818289106_1c2e809f7c	Hinshaw Greenway-1	August 5, 2014		Hinshaw Greenway is 1.66 miles of asphalt surface, connecting Maynard Drive to Marla…
+5576/14843821392_5c5fb02122	CPW-2	August 4, 2014	Cary, North Carolina	Driving around. Used a remote control to take the photo.
+5563/14649682900_aea2550096	VFP_Cary-3	August 4, 2014	Cary, North Carolina	Veterans Freedom Park. The Veterans Freedom Park in Cary NC is located at the corner of…
+2901/14851552083_961bd9dc66	Utility Pole - Let there be light!	August 1, 2014	Apex, North Carolina	Utility poles were first used in the mid-19th century with telegraph systems, starting…
+2920/14620082857_faa64c6342	NC-1	August 1, 2014	Apex, North Carolina	Apex Community Park. Park Features: 160 acre Community Park 3 ball fields and 2 batting…
+3898/14856210062_242d7237ba	Apex Lake-2	August 1, 2014	Apex, North Carolina	Apex Community Park. Park Features: 160 acre Community Park 3 ball fields and 2 batting…
+5573/14637362117_0894cda944	Raleigh Memorial Auditorium	August 1, 2014	Raleigh, North Carolina	Raleigh Memorial Auditorium (2 of 1) Memorial Auditorium Opened in 1932, Memorial…
+3923/14936706929_22c359d155	LPoole Golf Course NCSU-333	August 1, 2014	Raleigh, North Carolina	Hole in one..? The Lonnie Poole Golf Course is a dream come true for NC State University.
+2918/14611877729_76a2a548a9	Raleigh Trolley - Tourist trolley	July 31, 2014	Raleigh, North Carolina	A tourist trolley, also called a road trolley, is a rubber-tired bus (usually diesel…
+3852/14800539533_124eeb8d37	NCSU CVM-10	July 29, 2014	Raleigh, North Carolina	Intersection William Moore Dr and Hillsborough Street in Raleigh,NC - at NCSU…
+3887/14833301103_2279749a82	Cary-3	July 27, 2014	Morrisville, North Carolina	Near Park West Village Red Sky..? Why? Weather systems typically move from west to east…
+3914/14787503491_4640c2f173	Horse - Near North Carolina Highway 50	July 26, 2014	Wake Forest, North Carolina	Horse - Near North Carolina Highway 50 - at Southern Oak Equestrian Center
+2912/14769561814_8a1a2cfc5a	NC 50	July 26, 2014	Sandy Plain, North Carolina	North Carolina Highway 50 (NC 50) is a primary state highway in the U.S. state of North…
+3844/14779735933_e645939558	Falls Lake-6	July 26, 2014	Sandy Plain, North Carolina	Falls Lake State Recreation Area is a North Carolina state park in Durham and Wake…
+3919/14632949730_8446a23f17	Falls Lake-24	July 26, 2014	Sandy Plain, North Carolina	Plane passing by from the distance. I was at falls Lake when I took this picture. Falls…
+3909/14788780072_2370a06d92	Falls Lake-16	July 26, 2014	Sandy Plain, North Carolina	Falls Lake State Recreation Area is a North Carolina state park in Durham and Wake…
+5577/14566805329_9f24a1fef4	Falls Lake-1	July 26, 2014	Sandy Plain, North Carolina	Falls Lake State Recreation Area is a North Carolina state park in Durham and Wake…
+5595/14808485271_1daf0afd30	Falls Lake-35	July 26, 2014	Sandy Plain, North Carolina	Falls Lake State Recreation Area is a North Carolina state park in Durham and Wake…
+2919/14782228882_96d009d1e0	Falls Lake-15	July 26, 2014	Sandy Plain, North Carolina	Stand Up Paddle Surfing Falls Lake State Recreation Area is a North Carolina state park…
+3913/14611949500_da9df301e8	Falls Lake- Picnic Area # 61	July 26, 2014	Sandy Plain, North Carolina	Falls Lake State Recreation Area is a North Carolina state park in Durham and Wake…
+2916/14670277701_99c99bfa91	RED Ottoman (furniture)	July 16, 2014	Morrisville, North Carolina	Ottoman (furniture) The ottoman was brought to Europe from the Ottoman Empire in the late…
+2895/14486512770_0cb36e9193	Home Cary M-1	July 16, 2014	Morrisville, North Carolina	Small Tree. Still growing!
+5486/14586834976_8b8a60f2a0	Golf Club-7	July 8, 2014	Cary, North Carolina	"Lochmere Golf Club" Lochmere Golf Club’s friendly atmosphere and great location have…
+2927/14423450887_fcd8f0ca4d	Golf Club-6	July 8, 2014	Cary, North Carolina	"Lochmere Golf Club" Lochmere Golf Club’s friendly atmosphere and great location have…
+2939/14633674091_77eb7b9fec	Golf Club-5	July 8, 2014	Cary, North Carolina	"Lochmere Golf Club" Lochmere Golf Club’s friendly atmosphere and great location have…
+2915/14423459337_a3672afd7c	Golf Club-4	July 8, 2014	Cary, North Carolina	"Lochmere Golf Club" Lochmere Golf Club’s friendly atmosphere and great location have…
+3852/14634424916_35c8c80d8c	Golf Club-2	July 8, 2014	Cary, North Carolina	"Lochmere Golf Club" Lochmere Golf Club’s friendly atmosphere and great location have…
+5544/14629893283_f348fcf1d2	Golf Club-1	July 8, 2014	Cary, North Carolina	"Lochmere Golf Club" Lochmere Golf Club’s friendly atmosphere and great location have…
+3890/14647776102_06b5613105	Cary st-1	July 6, 2014	Morrisville, North Carolina	Cary, NC Street
+3843/14570259806_ede7513b6a	Lake Crabtree County Park	July 6, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+5561/14590045721_5093c54aa9	Lake Crabtree County Park	July 6, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+5503/14593341525_d01932ebd4	Lake Crabtree County Park	July 6, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+3878/14397440547_113710f92d	Home-1	July 5, 2014		Home, Cary,NC
+5587/14577205025_9cc6fef47f	Happy 4th of July!	July 4, 2014	Raleigh, North Carolina	The ‘Works!: July 4th, 2014 on Fayetteville Street and the Red Hat Amphitheater, Downtown…
+3924/14576443562_883990e7cb	Happy 4th of July!	July 4, 2014	Raleigh, North Carolina	The ‘Works!: July 4th, 2014 on Fayetteville Street and the Red Hat Amphitheater, Downtown…
+3901/14390803817_b8f65967d9	Happy 4th of July!	July 4, 2014	Raleigh, North Carolina	The ‘Works!: July 4th, 2014 on Fayetteville Street and the Red Hat Amphitheater, Downtown…
+5478/14361147370_8691f9689b	Silybum marianum	June 30, 2014	Morrisville, North Carolina	The photos were taken near our home in Cary,NC
+3918/14544401771_85362ef92c	Near	June 30, 2014	Morrisville, North Carolina	The photos were taken near our home in Cary,NC
+2925/14508617206_04341818c5	Jordan Lake State Recreation Arean Lake State	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+2905/14452183188_18a16ec457	Jordan Lake State-20	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Arean Lake State Jordan Lake State Recreation Area is a…
+3848/14530734482_8fc6fdc385	Jordan Lake State Recreation Arean Lake State	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+5590/14528360161_bcb6b04350	Jordan Lake State Recreation Arean Lake State	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+2933/14531748555_b4b72998cb	Jordan Lake State Recreation Arean	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+3871/14368284000_f85936d853	Jordan Lake State-32	June 28, 2014		Jordan Lake State Recreation Area Jordan Lake State Recreation Area is a North Carolina…
+3893/14461475330_abdaf82023	Jordan Lake State-10	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+3875/14345198098_5859f9f7c5	Jordan Lake State Recreation Arean	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+3916/14459613989_1d44c6886c	Jordan Lake State-7	June 28, 2014		Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+3878/14528399721_5a14fe8206	Jordan Lake State Recreation Arean	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+2897/14531788515_ab96eb6045	Jordan Lake State Recreation Arean Lake State	June 28, 2014	Seaforth, North Carolina	Jordan Lake State Recreation Area is a North Carolina state park spanning Chatham County…
+2916/14421164001_ab5bff77e5	William B Umstead State Park	June 9, 2014		State Park
+5198/14444685473_e6075eb651	William B Umstead State Park	June 9, 2014	Cary, North Carolina	State Park
+3871/14371941971_e588af735f	Durham Bulls Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+2921/14373747772_b1bc7aa543	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+5555/14352118256_b2d030400c	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+5501/14664291054_efdb6648d5	Durham Bulls-29	June 6, 2014		Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+5318/14188605148_204e79abb0	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+5111/14188669630_7a8b32c7d9	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+2913/14352163026_1d96c0e463	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+3839/14371931581_1194d83c38	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+5578/14188860317_1d1d460c4d	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+3887/14375381895_b4b69ce6e9	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+5578/14372063061_b33a1ac12d	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+2937/14352109396_d620a6a69a	Durham Bulls Athletic Park	June 6, 2014	Durham, North Carolina	Durham Bulls Athletic Park Durham Bulls Athletic Park (DBAP, pronounced D-bap) is a…
+5588/14333822894_56d06d1773	Harris Lake County Park	June 1, 2014	Hollemans Crossroads, North Carolina	Harris Lake County Park ABOUT THE PARK The 680-acre park is situated on a peninsula near…
+2897/14147905639_48eb806532	Harris Lake County Park	June 1, 2014	Hollemans Crossroads, North Carolina	Harris Lake County Park ABOUT THE PARK The 680-acre park is situated on a peninsula near…
+5527/14147920658_ac8e3f4ce8	Harris Lake County Park	June 1, 2014	Hollemans Crossroads, North Carolina	Harris Lake County Park ABOUT THE PARK The 680-acre park is situated on a peninsula near…
+5483/14318950606_b71be05947	Wilmington, NC and Our Island Beaches	May 31, 2014	Carolina Beach, North Carolina	Wilmington, NC and Our Island Beaches
+3906/14341289844_fc4911b4eb	Wilmington, NC and Our Island Beaches	May 31, 2014	Carolina Beach, North Carolina	Wilmington, NC and Our Island Beaches
+5115/14255362334_44042f0651	Lake Crabtree County Park (19 of 19)	May 23, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+3766/14253571832_52eb28548b	Lake Crabtree County Park (18 of 19)	May 23, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+3667/14252435261_0d088bdfe9	Lake Crabtree County Park (17 of 19)	May 23, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+2940/14069100698_382ce1a4a9	Lake Crabtree County Park (13 of 19)	May 23, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+3730/14069184057_f81b3c87d0	Lake Crabtree County Park (11 of 19)	May 23, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+3816/14252454301_7abeef4258	Lake Crabtree County Park (10 of 19)	May 23, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+2910/14069131209_c2af99279b	Lake Crabtree County Park (1 of 19)	May 23, 2014	Cary, North Carolina	Lake Crabtree County Park is a park in Wake County, North Carolina. It is a forested area…
+5485/14023764510_1d7ceee203	Veterinary Medicine	May 17, 2014	Raleigh, North Carolina	College of Veterinary Medicine at North Carolina State University
+5120/14187242246_4f25717ae1	Shaw University	May 17, 2014	Raleigh, North Carolina	Shaw University has been called the mother of African-American colleges in North…
+2904/14207946962_73f03dd991	Raleigh Memorial Auditorium (3 of 1)	May 17, 2014	Raleigh, North Carolina	Memorial Auditorium Opened in 1932, Memorial Auditorium is the crown jewel of North…
+2913/14230554813_63655afb17	Raleigh Memorial Auditorium (2 of 1)	May 17, 2014	Raleigh, North Carolina	Memorial Auditorium Opened in 1932, Memorial Auditorium is the crown jewel of North…
+2917/14207098121_07d31c6359	Raleigh Memorial Auditorium (6 of 1)	May 17, 2014	Raleigh, North Carolina	Memorial Auditorium Opened in 1932, Memorial Auditorium is the crown jewel of North…
+7324/14066156131_c9112ae906	RDU	April 28, 2014	Morrisville, North Carolina	RDU Observation Park - Raleigh-Durham International Airport.
+7412/14089424303_9ea313d220	Lake Crabtree County Park-8	April 28, 2014	Cary, North Carolina	Located adjacent to a 520-acre flood control lake, visitors can enjoy outdoor…
+7069/14066164181_a9fc947f86	Lake Crabtree County Park-5	April 28, 2014	Cary, North Carolina	Located adjacent to a 520-acre flood control lake, visitors can enjoy outdoor…
+2920/14066161051_6f6dd1eb53	Lake Crabtree County Park-4	April 28, 2014	Cary, North Carolina	Located adjacent to a 520-acre flood control lake, visitors can enjoy outdoor…
+7195/14089414653_f362961705	Lake Crabtree County Park-3	April 28, 2014	Cary, North Carolina	Located adjacent to a 520-acre flood control lake, visitors can enjoy outdoor…
+2923/14046248476_ee75915ffc	Lake Crabtree County Park-2	April 28, 2014	Cary, North Carolina	Located adjacent to a 520-acre flood control lake, visitors can enjoy outdoor…
+7348/14089410043_236126660c	Lake Crabtree County Park-1	April 28, 2014	Cary, North Carolina	Located adjacent to a 520-acre flood control lake, visitors can enjoy outdoor…
+7332/14064666143_fa37d58769	Raleigh DTown-7	April 26, 2014		This pic was taken in Raleigh - Hillsborough st
+7335/14006601590_000bcdc5c9	Raleigh DTown-55	April 26, 2014	Raleigh, North Carolina	Raleigh Downtown - Raleigh is the capital of the state of North Carolina as well as the…
+5583/13968683954_5a3d764ef6	Lake Johnson Park-4	April 19, 2014	Piney Plains, North Carolina	Lake Johnson Park, Raleigh, NC
+7186/13945138866_732e719e31	Lake Johnson Park-7	April 19, 2014	Piney Plains, North Carolina	Lake Johnson Park, Raleigh, NC
+2897/13993828171_615d0261ed	Lake Johnson Park-10	April 19, 2014		Lake Johnson Park, Raleigh, NC
+7456/13965064212_99d46bef4b	Lake Johnson Park-8	April 19, 2014	Piney Plains, North Carolina	Lake Johnson Park, Raleigh, NC
+5166/13993803602_8aa66653ec	Lake Johnson Park-9	April 19, 2014		Lake Johnson Park, Raleigh, NC
+2909/13997006875_5b7dfbea97	Lake Johnson Park-7 2	April 19, 2014		Lake Johnson Park, Raleigh, NC
+2903/13988226833_a8abd1a721	Lake Johnson Park-6	April 19, 2014	Piney Plains, North Carolina	Lake Johnson Park, Raleigh, NC
+7064/13988227573_70b832d3bf	Lake Johnson Park-5	April 19, 2014	Piney Plains, North Carolina	Lake Johnson Park, Raleigh, NC
+2921/13968246075_d391829da1	Lake Johnson Park-3	April 19, 2014	Piney Plains, North Carolina	Lake Johnson Park, Raleigh, NC
+7230/13988233323_7e2af37161	Lake Johnson Park-2	April 19, 2014	Piney Plains, North Carolina	Lake Johnson Park, Raleigh, NC
+5476/13968690234_b606edeefe	Lake Johnson Park-1	April 19, 2014	Piney Plains, North Carolina	Lake Johnson Park, Raleigh, NC
+3667/13838469415_05ae937ab2	SixForks3	April 12, 2014	Raleigh, North Carolina	
+7158/13838450745_e50f991887	SixForks2	April 12, 2014	Raleigh, North Carolina	
+2920/14044632495_42d54010b7	JC Raulston ArboretumPF	April 5, 2014		
+3691/13707033425_07eae0709b	JC Raulston Arboretum	April 5, 2014	Raleigh, North Carolina	JC Raulston Arboretum
+3787/13707021665_0b69e97a46	JC Raulston Arboretum	April 5, 2014	Raleigh, North Carolina	JC Raulston Arboretum
+2934/13707036573_9e090de19e	JC Raulston Arboretum	April 5, 2014	Raleigh, North Carolina	JC Raulston Arboretum
+5043/13997007335_8aa66653ec	Lake Raleigh	April 5, 2014		
+2898/14041425402_c9f4aa548f	Lake Raleigh-1	April 5, 2014		
+7134/13707031633_65dcfde839	NCSUCS3	April 4, 2014	Raleigh, North Carolina	Lake Raleigh, Raleigh, NC
+7414/13635587763_469ae27537	waverly place1	April 4, 2014	Cary, North Carolina	Waverly Place Cary,NC
+7388/13635934134_5e6b8aabbd	waverly place2	April 4, 2014	Cary, North Carolina	Waverly Place Cary,NC
+7346/13634621945_553d4d4267	IMG_6691	April 4, 2014	Cary, North Carolina	
+7249/13635599305_a2e7eca065	waverly place3	April 4, 2014	Cary, North Carolina	Waverly Place Cary,NC
+3770/13525990043_c1d5645204	HomeBW	March 29, 2014		
+7443/13235627285_f79acc64ec	Bond Park 1	March 10, 2014	Cary, North Carolina	Bond Park - Cary, NC
+2894/13235987374_06524aa512	Bond Park 3	March 10, 2014	Cary, North Carolina	Bond Park - Cary, NC
+2874/13235776153_e1f64f1858	Bond Park 2	March 10, 2014	Cary, North Carolina	Bond Park - Cary, NC
+2858/12890060564_2f8ddef3c0	Bond Park BW	March 1, 2014	Cary, North Carolina	Photo taken in Cary, NC - Bond Park. Hope to get good review on this photos. Enjoy.
+7326/12889705873_9813f35588	Bond Park Tree	March 1, 2014	Cary, North Carolina	Photo taken in Cary, NC - Bond Park. Hope to get good review on this photos. Enjoy.
+5514/12709082794_5c8f42a551	Bond Metro Park2	February 22, 2014	Cary, North Carolina	Photo taken Bond Metro Park
+5497/12708597035_8c8f44540b	Bond Metro Park1	February 22, 2014	Cary, North Carolina	
+2906/13525922515_c44a27498b	NCSU-BIKEBW	February 14, 2014	Raleigh, North Carolina	
+7290/12666404163_c4ff3261a9	Footprint	February 13, 2014		
+5526/12504933823_b20d45a4be	Snow Day26	February 13, 2014	Cary, North Carolina	Snow Day In Cary,NC
+7306/12512880953_87009f5285	Snow Day29	February 13, 2014		Snow Day in Cary,NC.. No work...enjoy the day off.
+7382/12504906313_64215e3d4d	Snow Day25	February 13, 2014	Cary, North Carolina	Snow Day In Cary,NC
+2817/12504758255_4cd0c1f5bc	Snow Day2	February 12, 2014	Cary, North Carolina	Snow Day In Cary,NC
+2864/12513238684_e75c6f356d	Snow Day30	February 12, 2014		Snow Day in Cary,NC.. No work...enjoy the day off.
+2828/12505212534_f5ecbf322c	Snow Day-Cary	February 12, 2014	Cary, North Carolina	Snow Day In Cary,NC
+7438/12513213884_3ff1cdae73	Water 2	February 1, 2014		Snow Day in Cary,NC.. No work...enjoy the day off.
+7454/12260005824_49ef5b8ff0	#Bicycle	February 1, 2014	Raleigh, North Carolina	This photo was taken download in Raleigh.NC. Near North Carolina Museum of Natural…
+3833/12667355774_7fe2f433fc	Church	February 1, 2014		
+7421/12259745053_2f7f3914c5	NCSUBell Tower	February 1, 2014		NCSU Bell Tower the 115-foot monument, called "a legend in stone," is a symbol of the…
+5495/12200613634_2579e1b40b	Yellow	January 28, 2014	Raleigh, North Carolina	This photo was take at NCSU.
+7349/12182105193_b847e40b11	Yates Mill County Park -15	January 26, 2014	Garner, North Carolina	Yates Mill County Park
+7416/12181889315_d21fcc3f5a	Yates Mill County Park -12	January 26, 2014	Garner, North Carolina	Yates Mill County Park
+3777/12182320134_9f02b0b4bd	Yates Mill County Park -11	January 26, 2014	Garner, North Carolina	Yates Mill County Park
+7383/12200600464_ff43b5c240	Yates Mill County Park -7	January 25, 2014	Garner, North Carolina	
+5473/12200210975_bd5daa5f37	Yates Mill County Park -4	January 25, 2014	Garner, North Carolina	
+5517/11901479335_51e64e887d	Snow Day	January 2, 2014	Beltsville, Maryland	
+7351/11901917664_415ca6d83f	Snow	January 2, 2014	Beltsville, Maryland	
+3735/11901947124_ffc0f34c77	NYC1	December 26, 2013	Nassau, New York	
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import { GroundedSkybox } from "three/addons/objects/GroundedSkybox.js";
+import { Reflector } from "three/addons/objects/Reflector.js";
+
+/* ------------------------------------------------------------------
+   THE STREET
+   A real 360° photograph of a city street (free, CC0, from polyhaven.com).
+   STREET_TURN picks which part of the picture sits behind the gallery:
+   0 is the left edge of the photograph, 1 the right edge.
+------------------------------------------------------------------- */
+const STREET_PHOTO = "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/urban_street_04.jpg";
+const STREET_TURN = 0.80;
+
+/* ------------------------------------------------------------------
+   THE PHOTOGRAPHS
+   They live in the "data" block above this script, one per line:
+   server/id_secret, title, date taken, place, note (tab-separated).
+   Add or remove lines there; rooms are built automatically, 8 photographs each.
+------------------------------------------------------------------- */
+const FLICKR_USER = "mr_samson";
+const DATA = document.getElementById("data").textContent.split("\n").filter(l => l.trim()).map(l => l.split("\t"));
+const PHOTOS = DATA.map(d => d[0]), TITLES = DATA.map(d => d[1]);
+const WHEN = DATA.map(d => d[2] || ""), WHERE = DATA.map(d => d[3] || ""), ABOUT = DATA.map(d => d[4] || "");
+const img = (p, size) => "https://live.staticflickr.com/" + p + "_" + size + ".jpg";
+const page = p => "https://www.flickr.com/photos/" + FLICKR_USER + "/" + p.split("/")[1].split("_")[0] + "/";
+const $ = id => document.getElementById(id);
+
+/* ---------- layout ---------- */
+const HALF = 7, DEPTH = 12, H = 4.5, T = 0.3, DOOR = 2;      // room half-width, depth, height, wall thickness, door half-width
+const PER_ROOM = 8;
+const ROOMS = Math.max(1, Math.ceil(PHOTOS.length / PER_ROOM));
+const END = -ROOMS * DEPTH;
+const EYE = 1.62, START_Z = 9, FLOOR = 0.03;
+const COARSE = matchMedia("(pointer:coarse)").matches;
+$("count").textContent = PHOTOS.length; $("rooms").textContent = ROOMS;
+
+/* ---------- renderer / scene ---------- */
+const canvas = $("view");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, COARSE ? 1.5 : 2));
+const MAXANI = renderer.capabilities.getMaxAnisotropy();
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b0c);
+scene.fog = new THREE.Fog(0x0b0b0c, 24, 80);
+const camera = new THREE.PerspectiveCamera(68, 1, 0.1, 500);
+camera.rotation.order = "YXZ";
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb4aea3, 2.6));
+
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAXANI;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+  return t;
+}
+const lam = c => new THREE.MeshLambertMaterial({ color: c }), flatc = c => new THREE.MeshBasicMaterial({ color: c });
+const M = {
+  wall: lam(0x2b2c30), ceil: lam(0x101112), base: lam(0x17181a), frame: lam(0x070708), rail: lam(0x1d1e20),
+  bench: lam(0x1b1b1d), leg: lam(0x4a4b4f), ext: lam(0x26272b), trim: lam(0x3b3c41), brass: lam(0x9a7a45),
+  mat: flatc(0xf3f0e8)
+};
+
+/* ---------- painted light and shadow (made once, reused) ---------- */
+const glowTex = canvasTex(256, 256, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.35, "rgba(255,255,255,.55)"); gr.addColorStop(0.7, "rgba(255,255,255,.14)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+const blobTex = canvasTex(128, 128, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(0.6, "rgba(0,0,0,.4)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+const light = (opacity, colour) => new THREE.MeshBasicMaterial({ map: glowTex, color: colour || 0xffe9c4, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending });
+const wallPool = light(0.34), floorPool = light(0.13), doorGlow = light(0.5, 0xffd9a0);
+const shadow = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity: 0.6, depthWrite: false, fog: false });
+
+/* ---------- building helpers + collision ---------- */
+const solids = [];   // [minX, maxX, minZ, maxZ]
+let parent = scene;
+const roomGroups = [];
+function block(x1, x2, y1, y2, z1, z2, mat, collide) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(x2 - x1, y2 - y1, z2 - z1), mat);
+  m.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
+  parent.add(m);
+  if (collide) solids.push([x1, x2, z1, z2]);
+  return m;
+}
+function decal(par, mat, x, y, z, w, d) {                 // a flat patch lying on the ground
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); par.add(m); return m;
+}
+function crossWall(z) {
+  block(-HALF, -DOOR, 0, H, z - T / 2, z + T / 2, M.wall, true);
+  block(DOOR, HALF, 0, H, z - T / 2, z + T / 2, M.wall, true);
+  block(-DOOR, DOOR, 3.1, H, z - T / 2, z + T / 2, M.wall, false);
+}
+
+/* ---------- floor (a real mirror under dark timber), ceiling, outer walls ---------- */
+const mirror = new Reflector(new THREE.PlaneGeometry(HALF * 2, -END), { textureWidth: COARSE ? 512 : 1024, textureHeight: COARSE ? 512 : 1024, color: 0x8a8a8a, clipBias: 0.003 });
+mirror.rotation.x = -Math.PI / 2; mirror.position.set(0, FLOOR, END / 2); scene.add(mirror);
+const timber = canvasTex(512, 512, (g, w, h) => {
+  const n = 7, pw = w / n;
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = "hsl(" + (22 + Math.random() * 6) + ",26%," + (11 + Math.random() * 5) + "%)"; g.fillRect(i * pw, 0, pw, h);
+    for (let k = 0; k < 40; k++) { g.fillStyle = "rgba(" + (Math.random() < 0.5 ? "0,0,0," : "150,110,70,") + Math.random() * 0.09 + ")"; g.fillRect(i * pw + Math.random() * pw, 0, 1 + Math.random(), h); }
+    g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(i * pw, 0, 1.5, h);
+    const j = Math.random() * h; g.fillRect(i * pw, j, pw, 1.5);
+  }
+}, [HALF * 2 / 2.6, -END / 2.6]);
+const boards = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, -END), new THREE.MeshBasicMaterial({ map: timber, transparent: true, opacity: 0.8 }));
+boards.rotation.x = -Math.PI / 2; boards.position.set(0, FLOOR + 0.006, END / 2); scene.add(boards);
+block(-HALF - T, HALF + T, H, H + 0.3, END - T, T / 2, M.ceil, false);
+block(-HALF - T, -HALF, 0, H, END - T, T / 2, M.wall, true);       // west
+block(HALF, HALF + T, 0, H, END - T, T / 2, M.wall, true);         // east
+block(-HALF, HALF, 0, H, END - T, END, M.wall, true);              // end
+
+/* ---------- the front of the gallery, as seen from the street ---------- */
+const outside = new THREE.Group(); scene.add(outside);
+parent = outside;
+block(-HALF - T, -DOOR, 0, 5.6, -T / 2, T / 2, M.ext, true);
+block(DOOR, HALF + T, 0, 5.6, -T / 2, T / 2, M.ext, true);
+block(-DOOR, DOOR, 3.1, 5.6, -T / 2, T / 2, M.ext, false);
+block(-HALF - T - 0.06, HALF + T + 0.06, 5.6, 5.78, -T / 2 - 0.1, T / 2 + 0.12, M.trim, false);          // parapet
+block(-HALF - T - 0.04, HALF + T + 0.04, 0, 0.3, T / 2, T / 2 + 0.06, M.trim, false);                    // plinth
+block(-DOOR - 0.07, -DOOR, 0, 3.1, -0.2, 0.22, M.brass, false);                                          // door frame
+block(DOOR, DOOR + 0.07, 0, 3.1, -0.2, 0.22, M.brass, false);
+block(-DOOR - 0.07, DOOR + 0.07, 3.1, 3.17, -0.2, 0.22, M.brass, false);
+block(-DOOR - 0.7, DOOR + 0.7, 3.3, 3.4, T / 2, 1.5, M.trim, false);                                     // canopy
+block(-DOOR - 0.9, DOOR + 0.9, 0, 0.045, T / 2, 1.5, M.trim, false);                                     // step
+decal(outside, shadow, 0, 0.012, 1.3, 21, 6.5);                                                          // the building's shade on the pavement
+decal(outside, doorGlow, 0, 0.06, 1.6, 5.5, 4.2);                                                        // warm light spilling out of the door
+(function sign() {
+  const t = canvasTex(2048, 512, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.fillStyle = "#f3ead6"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.shadowColor = "rgba(255,214,150,.55)"; g.shadowBlur = 26;
+    const spaced = s => s.split("").join("\u200A\u200A\u200A");
+    g.font = "200px Didot, 'Bodoni MT', Georgia, serif"; g.fillText(spaced("SAMSON"), w / 2, 190);
+    g.font = "62px 'Helvetica Neue', Helvetica, Arial, sans-serif"; g.fillText(spaced("GALLERY  OF  PHOTOGRAPHS"), w / 2, 400);
+  });
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.8), new THREE.MeshBasicMaterial({ map: t, transparent: true, fog: false }));
+  s.position.set(0, 4.45, T / 2 + 0.012); outside.add(s);
+})();
+[-1, 1].forEach((sd, k) => {                                                                             // two lit showcases with your first photographs
+  const x = sd * 4.65, w = 2.55, h = 1.7, y = 1.85;
+  block(x - w / 2 - 0.06, x + w / 2 + 0.06, y - h / 2 - 0.06, y + h / 2 + 0.06, T / 2, T / 2 + 0.05, M.brass, false);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0x1a1a1c, fog: false })); m.position.set(x, y, T / 2 + 0.056); outside.add(m);
+  if (PHOTOS[k]) new THREE.TextureLoader().setCrossOrigin("anonymous").load(img(PHOTOS[k], "b"), t => {
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAXANI;
+    const a = t.image.width / t.image.height, want = w / h;
+    if (a > want) { t.repeat.x = want / a; t.offset.x = (1 - t.repeat.x) / 2; } else { t.repeat.y = a / want; t.offset.y = (1 - t.repeat.y) / 2; }
+    m.material.map = t; m.material.color.set(0xffffff); m.material.needsUpdate = true;
+  });
+});
+
+/* the street itself: a stand-in sky first, then the real photograph once it has downloaded */
+const standIn = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 12), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false, map: canvasTex(4, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "#5a8cc4"); gr.addColorStop(0.5, "#dfe7ee"); gr.addColorStop(0.5, "#8b8b87"); gr.addColorStop(1, "#6d6d6a"); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+}) }));
+standIn.position.set(0, EYE, START_Z); outside.add(standIn);
+new THREE.TextureLoader().setCrossOrigin("anonymous").load(STREET_PHOTO, tex => {
+  let map = tex;
+  if (COARSE || renderer.capabilities.maxTextureSize < 8192) {            // phones: shrink the 8K photograph so it fits in memory
+    const c = document.createElement("canvas"); c.width = 4096; c.height = 2048; c.getContext("2d").drawImage(tex.image, 0, 0, 4096, 2048);
+    map = new THREE.CanvasTexture(c); tex.dispose();
+  }
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = MAXANI;
+  const sky = new GroundedSkybox(map, EYE, 160);
+  sky.position.set(0, EYE, START_Z); sky.rotation.y = (STREET_TURN - 0.5) * Math.PI * 2 + Math.PI / 2; sky.material.fog = false;
+  outside.add(sky); standIn.visible = false; streetReady = true; note();
+}, undefined, () => { streetFailed = true; note(); });
+let streetReady = false, streetFailed = false;
+
+/* ---------- rooms ---------- */
+const canGeo = new THREE.CylinderGeometry(0.05, 0.07, 0.24, 10);
+for (let r = 0; r < ROOMS; r++) {
+  const z0 = -r * DEPTH;
+  parent = new THREE.Group(); scene.add(parent); roomGroups.push(parent);
+  if (r > 0) crossWall(z0);
+  [-1, 1].forEach(sd => {
+    block(sd * HALF - (sd > 0 ? 0.03 : 0), sd * HALF + (sd > 0 ? 0 : 0.03), 0, 0.12, z0 - DEPTH, z0, M.base, false);       // skirting
+    block(sd * 4.9 - 0.03, sd * 4.9 + 0.03, H - 0.1, H - 0.04, z0 - DEPTH + 0.4, z0 - 0.4, M.rail, false);                 // lighting track
+    [2.4, 6, 9.6].forEach(d => { const c = new THREE.Mesh(canGeo, M.rail); c.position.set(sd * 4.96, H - 0.22, z0 - d); c.rotation.z = -sd * 0.75; parent.add(c); });
+  });
+  [-2.7, 2.7].forEach(bx => {                                    // benches, clear of the walkway
+    const zc = z0 - DEPTH / 2;
+    block(bx - 0.42, bx + 0.42, 0.36, 0.48, zc - 1.2, zc + 1.2, M.bench, true);
+    block(bx - 0.36, bx + 0.36, FLOOR, 0.36, zc - 1.05, zc - 0.98, M.leg, false);
+    block(bx - 0.36, bx + 0.36, FLOOR, 0.36, zc + 0.98, zc + 1.05, M.leg, false);
+  });
+  const lab = canvasTex(256, 128, (g, w, h) => {
+    g.fillStyle = "#cfc6b2"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = "60px Didot, 'Bodoni MT', Georgia, serif"; g.fillText(String(r + 1), w / 2, h / 2);
+  });
+  const n = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.4), new THREE.MeshBasicMaterial({ map: lab, transparent: true }));
+  n.position.set(0, 3.6, z0 - T / 2 - 0.012); n.rotation.y = Math.PI; parent.add(n);
+  if (r > 0) { const n2 = n.clone(); n2.position.set(0, 3.6, z0 + T / 2 + 0.012); n2.rotation.y = 0; parent.add(n2); }
+}
+parent = scene;
+
+/* ---------- hanging slots, in walking order ---------- */
+const slots = [];
+for (let r = 0; r < ROOMS; r++) {
+  const z0 = -r * DEPTH, far = z0 - DEPTH, last = r === ROOMS - 1;
+  [2.4, 6, 9.6].forEach(d => slots.push({ x: -HALF, z: z0 - d, ry: Math.PI / 2 }));
+  if (last) [-2.7, 2.7].forEach(x => slots.push({ x, z: far, ry: 0 }));
+  else [-4.5, 4.5].forEach(x => slots.push({ x, z: far + T / 2, ry: 0 }));
+  [9.6, 6, 2.4].forEach(d => slots.push({ x: HALF, z: z0 - d, ry: -Math.PI / 2 }));
+}
+
+/* ---------- photographs ---------- */
+const unit = new THREE.PlaneGeometry(1, 1), unitBox = new THREE.BoxGeometry(1, 1, 1);
+const hung = [];
+let failed = 0, loadedAny = false;
+const loader = new THREE.TextureLoader(); loader.setCrossOrigin("anonymous");
+const EMPTY = 0x1d1e21;
+
+PHOTOS.forEach((p, i) => {
+  const s = slots[i]; if (!s) return;
+  const room = Math.floor(i / PER_ROOM);
+  const g = new THREE.Group(); g.position.set(s.x, 1.7, s.z); g.rotation.y = s.ry; roomGroups[room].add(g);
+  const pool = new THREE.Mesh(unit, wallPool); g.add(pool);                                   // the spotlight on the wall
+  const spill = new THREE.Mesh(unit, floorPool); spill.rotation.x = -Math.PI / 2; spill.scale.set(3.6, 2.6, 1); spill.position.set(0, -1.7 + FLOOR + 0.012, 1.25); g.add(spill);
+  const frame = new THREE.Mesh(unitBox, M.frame); g.add(frame);
+  const mat = new THREE.Mesh(unit, M.mat); g.add(mat);
+  const pic = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: EMPTY })); g.add(pic);
+  const card = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: 0xe9e5dc })); card.scale.set(0.66, 0.42, 1); card.visible = false; g.add(card);
+  pic.userData.index = i;
+  function size(aspect) {
+    let w = 2.1, h = w / aspect; if (h > 1.5) { h = 1.5; w = h * aspect; }
+    frame.scale.set(w + 0.4, h + 0.4, 0.07); frame.position.z = 0.035;
+    mat.scale.set(w + 0.34, h + 0.34, 1); mat.position.z = 0.072;
+    pic.scale.set(w, h, 1); pic.position.z = 0.076;
+    pool.scale.set(w + 3.4, h + 3.6, 1); pool.position.set(0, 0.2, 0.006);
+    card.position.set(w / 2 + 0.2 + 0.47, -0.4, 0.012);
+  }
+  size(1.5);
+  hung.push({ key: p, room, pic, size, state: 0, card, i });      // state: 0 empty, 1 loading, 2 shown, 3 failed
+});
+
+function cardTex(i) {                                     // the little wall label beside each photograph
+  return canvasTex(400, 256, (g, w, h) => {
+    g.fillStyle = "#ece8df"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#16181b"; g.textBaseline = "top"; g.font = "600 27px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+    const words = (TITLES[i] || "Untitled").split(" "), lines = [""];
+    words.forEach(wd => { const t = (lines[lines.length - 1] + " " + wd).trim(); if (g.measureText(t).width > w - 48 && lines[lines.length - 1]) lines.push(wd); else lines[lines.length - 1] = t; });
+    if (lines.length > 3) { lines.length = 3; lines[2] += "…"; }
+    let y = 24; lines.forEach(l => { g.fillText(l, 24, y, w - 48); y += 33; });
+    y += 8; g.font = "21px 'Helvetica Neue', Helvetica, Arial, sans-serif"; g.fillStyle = "#3d4046";
+    if (WHERE[i]) { g.fillText(WHERE[i], 24, y, w - 48); y += 28; }
+    g.fillStyle = "#6d7076"; if (WHEN[i]) g.fillText(WHEN[i], 24, y, w - 48);
+    g.font = "17px 'Helvetica Neue', Helvetica, Arial, sans-serif"; g.fillStyle = "#8d9095"; g.textAlign = "right"; g.fillText("No. " + (i + 1), w - 22, h - 34);
+  });
+}
+function note() {
+  const el = $("load");
+  if (!loadedAny && failed >= Math.min(PER_ROOM, PHOTOS.length)) el.textContent = "The photographs could not load here. Open this page in Safari or Chrome instead of a preview.";
+  else if (streetFailed) el.textContent = "The street photograph could not load, so the street is plain. The gallery itself works.";
+  else if (!streetReady) el.textContent = "Loading the street…";
+  else el.textContent = "";
+}
+note();
+
+/* Only the rooms around you are drawn, and only their photographs are held in memory. */
+let liveRoom = -1;
+function tend(cur) {
+  if (cur === liveRoom) return; liveRoom = cur;
+  roomGroups.forEach((g, r) => { g.visible = Math.abs(r - cur) <= 3; });
+  outside.visible = cur <= 2;
+  hung.forEach(h => {
+    const d = Math.abs(h.room - cur);
+    if (d <= 1 && !h.card.material.map) { h.card.material.map = cardTex(h.i); h.card.material.color.set(0xffffff); h.card.material.needsUpdate = true; h.card.visible = true; }
+    else if (d > 3 && h.card.material.map) { h.card.material.map.dispose(); h.card.material.map = null; h.card.visible = false; }
+    if (d <= 1 && h.state === 0) {
+      h.state = 1;
+      loader.load(img(h.key, "z"), t => {
+        if (Math.abs(h.room - liveRoom) > 3) { t.dispose(); h.state = 0; return; }
+        t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAXANI;
+        h.size(t.image.width / t.image.height);
+        h.pic.material.map = t; h.pic.material.color.set(0xffffff); h.pic.material.needsUpdate = true;
+        h.state = 2; loadedAny = true; note();
+      }, undefined, () => { h.state = 3; failed++; note(); });
+    } else if (d > 3 && h.state === 2) {
+      h.pic.material.map.dispose(); h.pic.material.map = null; h.pic.material.color.set(EMPTY); h.pic.material.needsUpdate = true; h.state = 0;
+    }
+  });
+}
+const roomAt = z => z > 0 ? 0 : Math.min(ROOMS - 1, Math.floor(-z / DEPTH));
+tend(0);
+
+/* ---------- player ---------- */
+const pos = new THREE.Vector3(0, EYE, START_Z); let yaw = 0, pitch = 0;
+const keys = {}; const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 }; const look = { id: null, x: 0, y: 0 };
+let started = false, paused = false;
+const R = 0.38;
+function blocked(x, z) {
+  if (z > 0.2 && (x < -5.5 || x > 5.5 || z > START_Z + 3)) return true;      // outside you can stroll in front of the gallery
+  for (const s of solids) if (x > s[0] - R && x < s[1] + R && z > s[2] - R && z < s[3] + R) return true;
+  return false;
+}
+function step(dt) {
+  let f = 0, r = 0;
+  if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1;
+  if (keys.KeyD) r += 1; if (keys.KeyA) r -= 1;
+  if (keys.ArrowLeft) yaw += 1.8 * dt; if (keys.ArrowRight) yaw -= 1.8 * dt;
+  f -= stick.y; r += stick.x;
+  const len = Math.hypot(f, r); if (len > 1) { f /= len; r /= len; }
+  if (len > 0.02) {
+    const v = 3.3 * dt, sn = Math.sin(yaw), cs = Math.cos(yaw);
+    const dx = (-sn * f + cs * r) * v, dz = (-cs * f - sn * r) * v;
+    if (!blocked(pos.x + dx, pos.z)) pos.x += dx;
+    if (!blocked(pos.x, pos.z + dz)) pos.z += dz;
+    fadeHint();
+  }
+  camera.position.copy(pos); camera.rotation.set(pitch, yaw, 0);
+  const cur = roomAt(pos.z); tend(cur);
+  const rm = pos.z > 0 ? "Street" : "Room " + (cur + 1) + " of " + ROOMS;
+  if ($("room").textContent !== rm) $("room").textContent = rm;
+}
+
+/* ---------- input ---------- */
+addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "Escape") closeBox(); });
+addEventListener("keyup", e => { keys[e.code] = false; });
+const down = new Map();
+canvas.addEventListener("pointerdown", e => {
+  if (!started || paused) return;
+  canvas.setPointerCapture(e.pointerId);
+  down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp, moved: 0 });
+  if (e.pointerType === "touch" && e.clientX < innerWidth * 0.45 && stick.id === null) {
+    stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY;
+    const el = $("stick"); el.style.display = "block"; el.style.left = e.clientX + "px"; el.style.top = e.clientY + "px";
+  } else if (look.id === null) { look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; }
+});
+canvas.addEventListener("pointermove", e => {
+  const d = down.get(e.pointerId); if (!d) return;
+  d.moved = Math.max(d.moved, Math.hypot(e.clientX - d.x, e.clientY - d.y));
+  if (e.pointerId === stick.id) {
+    let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; const l = Math.hypot(dx, dy), max = 44;
+    if (l > max) { dx *= max / l; dy *= max / l; }
+    stick.x = dx / max; stick.y = dy / max;
+    $("stick").firstElementChild.style.transform = "translate(" + dx + "px," + dy + "px)";
+  } else if (e.pointerId === look.id) {
+    const k = e.pointerType === "touch" ? 0.0052 : 0.0034;
+    yaw += (e.clientX - look.x) * k; pitch += (e.clientY - look.y) * k;
+    pitch = Math.max(-1.1, Math.min(1.1, pitch));
+    look.x = e.clientX; look.y = e.clientY;
+  }
+});
+function up(e) {
+  const d = down.get(e.pointerId); down.delete(e.pointerId);
+  if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; $("stick").style.display = "none"; $("stick").firstElementChild.style.transform = ""; }
+  if (e.pointerId === look.id) look.id = null;
+  if (d && d.moved < 8 && e.timeStamp - d.t < 400 && e.type === "pointerup") pick(e.clientX, e.clientY);
+}
+canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+
+const ray = new THREE.Raycaster(); ray.far = 14;
+function pick(cx, cy) {
+  ray.setFromCamera(new THREE.Vector2(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1), camera);
+  const hit = ray.intersectObjects(roomGroups, true).find(h => h.object.userData.index !== undefined || h.object.material.blending !== THREE.AdditiveBlending);
+  if (hit && hit.object.userData.index !== undefined) openBox(hit.object.userData.index);
+}
+
+/* ---------- lightbox + list ---------- */
+let cur = 0, openedAt = 0;
+function openBox(i) {
+  cur = (i + PHOTOS.length) % PHOTOS.length; paused = true;
+  const big = $("big"); big.src = img(PHOTOS[cur], "z");
+  const hi = new Image(); const want = cur; hi.onload = () => { if (want === cur && hi.naturalWidth > 100) big.src = hi.src; }; hi.src = img(PHOTOS[cur], "b");
+  big.alt = TITLES[cur] || "Photograph " + (cur + 1);
+  $("cap").textContent = (cur + 1) + " of " + PHOTOS.length;
+  $("ttl").textContent = TITLES[cur] || ""; $("sub").textContent = [WHERE[cur], WHEN[cur]].filter(Boolean).join(" · "); $("dsc").textContent = ABOUT[cur];
+  $("lnk").href = page(PHOTOS[cur]);
+  if (!$("box").classList.contains("on")) openedAt = performance.now();
+  $("box").classList.add("on");
+}
+function closeBox() { $("box").classList.remove("on"); paused = $("list").classList.contains("on"); }
+$("bClose").onclick = closeBox; $("bPrev").onclick = () => openBox(cur - 1); $("bNext").onclick = () => openBox(cur + 1);
+$("box").addEventListener("click", e => { if (e.target.classList.contains("stage") && performance.now() - openedAt > 500) closeBox(); });
+
+let gridBuilt = false;
+function showList() {
+  if (!gridBuilt) {
+    PHOTOS.forEach((p, i) => {
+      const b = document.createElement("button"); b.setAttribute("aria-label", TITLES[i] || "Photograph " + (i + 1));
+      const im = document.createElement("img"); im.loading = "lazy"; im.alt = ""; im.src = img(p, "n");
+      b.appendChild(im); b.onclick = () => openBox(i); $("grid").appendChild(b);
+    });
+    gridBuilt = true;
+  }
+  $("list").classList.add("on"); $("intro").style.display = "none"; paused = true;
+}
+function enter() {
+  started = true; paused = false; $("intro").style.display = "none"; $("list").classList.remove("on"); $("hud").classList.add("on");
+  $("hint").textContent = COARSE ? "Left thumb to walk · right thumb to look · tap a photograph"
+                                 : "W A S D or arrow keys to walk · drag to look · click a photograph";
+  $("hint").style.opacity = .8;
+}
+let hintGone = false, moved = 0;
+function fadeHint() { if (hintGone) return; if (++moved > 150) { hintGone = true; $("hint").style.opacity = 0; } }
+const home = () => { pos.set(0, EYE, START_Z); yaw = 0; pitch = 0; };
+function jump(r) { r = Math.max(0, Math.min(ROOMS - 1, r)); pos.set(0, EYE, -r * DEPTH - 1.6); yaw = 0; pitch = 0; }
+$("bGo").onclick = enter; $("bBack").onclick = enter;
+$("bList").onclick = showList; $("bList2").onclick = showList;
+$("bNextRoom").onclick = () => jump(pos.z > 0 ? 0 : roomAt(pos.z) + 1);
+$("bPrevRoom").onclick = () => { if (pos.z <= 0 && roomAt(pos.z) === 0) home(); else jump(roomAt(pos.z) - 1); };
+$("bHome").onclick = home;
+
+/* ---------- loop ---------- */
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 78 : 66;          // wider view on a phone held upright
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+let last = performance.now();
+(function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, ((now || last) - last) / 1000); last = now || last;
+  if (!started) { yaw = Math.sin(performance.now() / 6000) * 0.12; camera.position.copy(pos); camera.rotation.set(0, yaw, 0); }
+  else if (!paused) step(dt);
+  renderer.render(scene, camera);
+})();
+window.__g = { pos, jump, set(x, z, y, p) { pos.set(x, EYE, z); yaw = y; pitch = p || 0; }, hung };
+</script>
+</body>
+</html>
